@@ -27,4 +27,5 @@ The same three modes are now an extra server cluster on one On/Off Plug-in Unit 
 - Local tests passed for endpoint metadata, mode readback, invalid values and isolated virtual switch state.
 - A local Bonjour browse found one new commissionable instance with DT=266 (0x010A), CM=1. Startup rendered a setup code and QR.
 - Apple Home displayed one visible xBloom Plug tile with an outlet icon and an Off state. This confirms outlet recognition. The overview does not show a recipe picker.
-- Pending: open the accessory controls and check for recipe labels with power off and on. If available, select BOLD and verify readback in Terminal and after reopening. Power control alone does not meet the recipe requirement.
+- With power off, the accessory control screen showed only the outlet toggle and settings. No recipe names or mode picker were visible.
+- Pending: check the same screen with power on. If available, select BOLD and verify readback in Terminal and after reopening. Power control alone does not meet the recipe requirement.
