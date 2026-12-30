@@ -31,3 +31,11 @@ The same three modes are now an extra server cluster on one On/Off Plug-in Unit 
 - With power on, the control screen still showed only the outlet toggle and settings. The visible settings showed the outlet category and an uncertified accessory warning, with no recipe controls.
 
 **Result: single-tile recipe selection failed in this test.** Apple Home displayed both power states but offered no visible picker in either. Selection and readback through Apple Home could not be tested. The warning alone does not establish why the picker was absent. The screenshots do not establish whether the controller read SupportedModes.
+
+## Experiment 3 — xBloom Oven (0.3.0)
+
+A separate Oven device with a single child cabinet uses Oven Mode instead of generic Mode Select. See the [recipe/tag matrix](README.md#what-to-verify).
+
+- Four local tests passed: endpoint and cluster metadata, recipe/tag mapping, selection readback including invalid input, and invalid temperature rejection.
+- Local Bonjour check: one fresh commissionable advertisement with DT=123 and CM=1. The setup code and QR were generated.
+- Pending on iPhone: discovery, pairing, tile count, custom labels vs localized standard names, and round-trip selection. No Apple Home compatibility claim yet.

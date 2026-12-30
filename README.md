@@ -1,6 +1,6 @@
 # xBloom Home
 
-Can Apple Home show a named recipe selector on **one tile**? This macOS prototype publishes an On/Off Plug-in Unit with a Mode Select cluster over IP. It has no Bluetooth client, brew commands, cloud account or Home Assistant dependency. Independent experiment, unaffiliated with xBloom or Apple.
+Can Apple Home show a named recipe selector on **one tile**? This macOS prototype publishes a virtual Matter oven with a single temperature-controlled cabinet over IP. It has no Bluetooth client, brew commands, cloud account or Home Assistant dependency. Independent experiment, unaffiliated with xBloom or Apple.
 
 ## Run locally
 
@@ -15,19 +15,25 @@ Keep Terminal open. Allow local network access if macOS asks. In Apple Home on i
 
 ## What to verify
 
-Endpoint 0 is the Matter root. Endpoint 1 declares only On/Off Plug-in Unit (0x010A) with Descriptor, Identify, Groups, On/Off and Mode Select (0x0050). The virtual switch is independent of the recipe. ML Standard (0), BOLD (1) and Peach (2) are simulated labels. Choosing a mode only changes the selection.
+Pair **xBloom Oven** (UDP 5542) separately. Endpoint 1 is an Oven (0x007B) whose PartsList includes endpoint 2, a Temperature Controlled Cabinet (0x0071). Its Oven Mode (0x0049) uses these deliberately different labels and tags:
 
-1. Record macOS and iOS versions. Check discovery and commissioning separately.
-2. Count the tiles for this device. Test power, then open the accessory details and check for all three labels.
-3. Choose BOLD. Check that Terminal reports BOLD. Reopen the tile and confirm it still shows BOLD. Repeat with Peach.
-4. Record the last successful step and exact symptom in [the test record](VALIDATION.md). Multiple tiles, missing controls or incorrect readback fail the UI requirement. A discovery error alone does not establish a UI limitation.
+| Mode | Recipe label | Standard tag |
+| --- | --- | --- |
+| 0 | ML Standard | Bake |
+| 1 | BOLD | Convection |
+| 2 | Peach | Grill |
 
-Apple documents a [Mode Select API](https://developer.apple.com/documentation/matter/mtrclustermodeselect). That does not guarantee a picker in the Home app. The previous standalone experiment showed an unsupported tile. Pair **xBloom Plug** separately on UDP 5541. The previous device and its pairing data are untouched. A working power switch alone does not count as a successful picker.
+The cavity also implements simulated Temperature Control (40–100 °C, initially 93 °C) and Oven Cavity Operational State (start/stop). Choosing a recipe never starts a cycle. All effects are local to the simulator.
+
+1. Record the OS versions and whether the Home app discovers and pairs the accessory.
+2. Count the tiles and open the controls. Distinguish custom recipe labels from localized standard cooking modes. An unsupported tile or a missing selector is a separate outcome.
+3. If available, choose BOLD. Verify the selection in Terminal and reopen the card to check readback. Repeat with Peach.
+4. Log the observed behavior in [the test record](VALIDATION.md). An [Oven Mode API](https://developer.apple.com/documentation/matter/mtrclusterovenmode) does not guarantee a picker in Apple Home.
 
 ## Local data and reset
 
 Control-C stops the process. The stack persists pairing state under
-`~/Library/Application Support/xbloom-home/plug-v1`. An unpaired restart generates a fresh setup code. If the commissioning window closes, restart. To reset after pairing, remove this accessory in Apple Home first, stop the process and move that directory to a private backup. Do not run multiple instances.
+`~/Library/Application Support/xbloom-home/oven-v1`. An unpaired restart generates a fresh setup code. If the commissioning window closes, restart. To reset after pairing, remove this accessory in Apple Home first, stop the process and move that directory to a private backup. Do not run multiple instances.
 
 ## License
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! One standalone application endpoint. There is no path to physical hardware.
+mod cavity;
 use rand::rngs::StdRng;
 use rs_matter::{
     clusters,
@@ -7,15 +8,17 @@ use rs_matter::{
     devices,
     dm::{
         clusters::{
-            app::on_off::{self, test::TestOnOffDeviceLogic, OnOffHooks},
+            decl::{oven_cavity_operational_state as op, temperature_control as temp},
             desc::{self, ClusterHandler as _},
-            groups::{self, ClusterHandler as _},
             identify,
-            mode_select::{self, Mode, ModeId, ModeSelectHandler, ModeSelectHooks},
+            mode::{
+                oven_mode::{self, ModeTag as Tag},
+                Mode, ModeChangeError, ModeHandler, ModeHooks, ModeId, ModeTag,
+            },
         },
         devices::{
             test::{DAC_PRIVKEY, TEST_DEV_ATT, TEST_DEV_DET},
-            DEV_TYPE_ON_OFF_PLUG_IN_UNIT,
+            DEV_TYPE_OVEN, DEV_TYPE_TEMPERATURE_CONTROLLED_CABINET,
         },
         endpoints::ROOT_ENDPOINT_ID,
         networks::{eth::EthNetwork, SysNetifs},
@@ -33,42 +36,44 @@ use static_cell::StaticCell;
 use std::os::unix::fs::DirBuilderExt;
 
 struct Recipes;
-const MODES: &[Mode] = &[
-    Mode::new(0, "ML Standard", &[]),
-    Mode::new(1, "BOLD", &[]),
-    Mode::new(2, "Peach", &[]),
+const MODES: &[Mode<Tag>] = &[
+    Mode::new(0, "ML Standard", &[ModeTag::Standard(Tag::Bake)]),
+    Mode::new(1, "BOLD", &[ModeTag::Standard(Tag::Convection)]),
+    Mode::new(2, "Peach", &[ModeTag::Standard(Tag::Grill)]),
 ];
-
-impl ModeSelectHooks for Recipes {
-    const CLUSTER: Cluster<'static> = mode_select::CLUSTER;
-    fn description(&self) -> &str {
-        "Coffee recipe"
-    }
-    fn supported_modes(&self) -> &[Mode<'_>] {
+impl ModeHooks for Recipes {
+    type ModeTag = Tag;
+    const CLUSTER: Cluster<'static> = oven_mode::CLUSTER;
+    fn supported_modes(&self) -> &[Mode<'_, Tag>] {
         MODES
     }
-    fn change_to_mode(&self, id: ModeId) -> Result<(), Error> {
+    fn change_to_mode(&self, id: ModeId) -> Result<(), ModeChangeError> {
         let recipe = MODES
             .iter()
             .find(|m| m.id == id)
-            .ok_or(rs_matter::error::ErrorCode::ConstraintError)?;
+            .ok_or(ModeChangeError::generic("Unknown recipe"))?;
         println!("Virtual recipe: {} (mode {})", recipe.label, id);
         Ok(())
     }
 }
-
+const OVEN: u16 = 1;
+const CAVITY: u16 = 2;
 const NODE: Node<'static> = Node {
     endpoints: &[
         root_endpoint!(eth),
         Endpoint::new(
-            1,
-            devices!(DEV_TYPE_ON_OFF_PLUG_IN_UNIT),
+            OVEN,
+            devices!(DEV_TYPE_OVEN),
+            clusters!(desc::DescHandler::CLUSTER, identify::CLUSTER),
+        ),
+        Endpoint::new(
+            CAVITY,
+            devices!(DEV_TYPE_TEMPERATURE_CONTROLLED_CABINET),
             clusters!(
                 desc::DescHandler::CLUSTER,
-                identify::CLUSTER,
-                groups::GroupsHandler::CLUSTER,
-                TestOnOffDeviceLogic::CLUSTER,
-                Recipes::CLUSTER
+                Recipes::CLUSTER,
+                cavity::TEMP,
+                cavity::STATUS
             ),
         ),
     ],
@@ -110,7 +115,7 @@ fn main() -> Result<(), Error> {
         .init();
     let path = std::env::home_dir()
         .expect("Home directory required")
-        .join("Library/Application Support/xbloom-home/plug-v1");
+        .join("Library/Application Support/xbloom-home/oven-v1");
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -119,26 +124,19 @@ fn main() -> Result<(), Error> {
     let mut store = DirKvBlobStore::new(path);
     let mut info = TEST_DEV_DET;
     info.vendor_name = "Virtual Lab";
-    info.device_name = "xBloom Plug";
-    info.product_name = "xBloom Plug";
-    info.device_type = Some(DEV_TYPE_ON_OFF_PLUG_IN_UNIT.dtype as u16);
-    info.serial_no = "XB-PLUG-02";
+    info.device_name = "xBloom Oven";
+    info.product_name = "xBloom Oven";
+    info.device_type = Some(DEV_TYPE_OVEN.dtype as u16);
+    info.serial_no = "XB-OVEN-03";
     let stack = STACK.uninit().init_with(Stack::init_with_port(
         Box::leak(Box::new(info)),
         commissioning(),
         &TEST_DEV_ATT,
-        5541,
+        5542,
     ));
     let crypto = default_crypto(rand::make_rng::<StdRng>(), DAC_PRIVKEY);
     let mut rng = crypto.rand()?;
-    let modes = ModeSelectHandler::new(Dataver::new_rand(&mut rng), VENDOR_KEYS_START + 1, Recipes);
-    // Disable periodic toggles. No OnMode link: changing power must preserve the recipe.
-    let plug = on_off::OnOffHandler::new_standalone(
-        Dataver::new_rand(&mut rng),
-        1,
-        VENDOR_KEYS_START + 2,
-        TestOnOffDeviceLogic::new(false),
-    );
+    let modes = ModeHandler::new(Dataver::new_rand(&mut rng), VENDOR_KEYS_START + 1, Recipes);
     let handlers = EmptyHandler
         .chain(
             |ep, _| ep == ROOT_ENDPOINT_ID,
@@ -149,26 +147,36 @@ fn main() -> Result<(), Error> {
             )),
         )
         .chain(
-            |ep, c| ep == 1 && c == desc::DescHandler::CLUSTER.id,
+            |ep, c| ep == OVEN && c == desc::DescHandler::CLUSTER.id,
+            Async(desc::DescHandler::new_aggregator(Dataver::new_rand(&mut rng)).adapt()),
+        )
+        .chain(
+            |ep, c| ep == CAVITY && c == desc::DescHandler::CLUSTER.id,
             Async(desc::DescHandler::new(Dataver::new_rand(&mut rng)).adapt()),
         )
         .chain(
-            |ep, c| ep == 1 && c == identify::CLUSTER.id,
+            |ep, c| ep == OVEN && c == identify::CLUSTER.id,
             Async(identify::IdentifyHandler::new(Dataver::new_rand(&mut rng)).adapt()),
         )
         .chain(
-            |ep, c| ep == 1 && c == groups::GroupsHandler::CLUSTER.id,
-            Async(groups::GroupsHandler::new(Dataver::new_rand(&mut rng), stack.matter()).adapt()),
+            |ep, c| ep == CAVITY && c == Recipes::CLUSTER.id,
+            Async(oven_mode::adapt(modes)),
         )
         .chain(
-            |ep, c| ep == 1 && c == TestOnOffDeviceLogic::CLUSTER.id,
-            Async(on_off::HandlerAdaptor(&plug)),
+            |ep, c| ep == CAVITY && c == cavity::TEMP.id,
+            Async(temp::HandlerAdaptor(cavity::Temperature(
+                Dataver::new_rand(&mut rng),
+                9300.into(),
+            ))),
         )
         .chain(
-            |ep, c| ep == 1 && c == Recipes::CLUSTER.id,
-            Async(mode_select::HandlerAdaptor(&modes)),
+            |ep, c| ep == CAVITY && c == cavity::STATUS.id,
+            Async(op::HandlerAdaptor(cavity::Operation(
+                Dataver::new_rand(&mut rng),
+                false.into(),
+            ))),
         );
-    println!("xBloom Plug | Virtual Mode Select | No hardware | Keep pairing information private");
+    println!("xBloom Oven | Virtual Oven Mode | No hardware | Keep pairing information private");
     futures_lite::future::block_on(async {
         stack.startup(&crypto, &mut store).await?;
         let network =
@@ -183,35 +191,29 @@ fn main() -> Result<(), Error> {
 mod tests {
     use super::*;
     #[test]
-    fn plug_with_recipe_cluster() {
-        assert_eq!(DEV_TYPE_ON_OFF_PLUG_IN_UNIT.dtype, 0x010a);
-        assert_eq!(Recipes::CLUSTER.id, 0x50);
-        assert_eq!(NODE.endpoints.len(), 2);
-        let ep = &NODE.endpoints[1];
-        assert_eq!(ep.device_types.len(), 1);
-        assert_eq!(ep.device_types[0].dtype, 0x010a);
+    fn oven_and_cavity() {
+        assert_eq!(NODE.endpoints.len(), 3);
+        assert_eq!(NODE.endpoints[1].device_types[0].dtype, 0x7b);
+        let cavity = &NODE.endpoints[2];
+        assert_eq!(cavity.device_types[0].dtype, 0x71);
         assert_eq!(
-            ep.clusters.iter().map(|c| c.id).collect::<Vec<_>>(),
-            [0x1d, 3, 4, 6, 0x50]
+            cavity.clusters.iter().map(|c| c.id).collect::<Vec<_>>(),
+            [0x1d, 0x49, 0x56, 0x48]
         );
     }
     #[test]
-    fn power_and_recipe_are_independent() {
-        let h = ModeSelectHandler::new(Dataver::new(0), VENDOR_KEYS_START + 1, Recipes);
-        let plug = TestOnOffDeviceLogic::new(false);
-        plug.set_on_off(false);
-        h.apply_mode(1, 1, ()).unwrap();
-        assert!(!plug.is_on());
-        plug.set_on_off(true);
-        assert!(plug.is_on());
-        assert_eq!(h.current_mode(), 1);
+    fn distinguish_labels_from_tags() {
+        let h = ModeHandler::new(Dataver::new(0), VENDOR_KEYS_START + 1, Recipes);
+        for (id, tag) in [(0, Tag::Bake), (1, Tag::Convection), (2, Tag::Grill)] {
+            assert_eq!(h.mode_by_tag(ModeTag::Standard(tag)), Some(id));
+        }
     }
     #[test]
     fn select_and_read_back() {
-        let h = ModeSelectHandler::new(Dataver::new(0), VENDOR_KEYS_START + 1, Recipes);
+        let h = ModeHandler::new(Dataver::new(0), VENDOR_KEYS_START + 1, Recipes);
         assert_eq!(h.current_mode(), 0);
         for (id, name) in [(1, "BOLD"), (1, "BOLD"), (2, "Peach"), (0, "ML Standard")] {
-            h.apply_mode(id, 1, ()).unwrap();
+            h.apply_mode(id, CAVITY, ()).unwrap();
             assert_eq!(h.current_mode(), id);
             assert_eq!(
                 h.hooks()
@@ -223,7 +225,7 @@ mod tests {
                 name
             );
         }
-        assert!(h.apply_mode(99, 1, ()).is_err());
+        assert!(h.apply_mode(99, CAVITY, ()).is_err());
         assert_eq!(h.current_mode(), 0);
     }
 }
