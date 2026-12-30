@@ -1,0 +1,19 @@
+[package]
+name = "xbloom-home"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+rs-matter = { git = "https://github.com/project-chip/rs-matter", rev = "a6785099f09055d57bb6185b69c4f67f34b3daf3", features = ["async-io","astro-dnssd"] }
+rand = "0.10"
+static_cell = "2"
+futures-lite = "2"
+env_logger = "0.11"
+embassy-time = { version = "0.5", features = ["std"] }
+embassy-time-queue-utils = { version = "0.3", features = ["generic-queue-64"] }
+
+[profile.dev]
+opt-level = 1
+debug = 0
