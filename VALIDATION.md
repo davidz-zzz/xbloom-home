@@ -8,8 +8,14 @@ Local observations on Apple Silicon, macOS 15.7.7, Rust 1.100.1.
 | Local mode handling | Pass | rs-matter handler readback for BOLD, repeated BOLD, Peach, ML Standard. Invalid mode 99 rejected with selection unchanged. |
 | Startup | Pass | Initial ML Standard, setup code and QR rendered locally. |
 | Discovery on the same Mac | Pass | One new Bonjour instance. DNS-SD TXT included DT=39 and CM=1. |
-| iPhone discovery and pairing | Pending | Record iOS version, warnings and result separately. |
-| Home tile | Pending | Count tiles, check visible labels, select BOLD, reopen, compare with Terminal. |
-| State synchronization | Pending | Repeat with Peach. Note discrepancies between controller and simulator. |
+| Apple Home accessory entry | Observed | After adding the prototype, Apple Home showed xBloom Home. OS version and any pairing warnings were not recorded. |
+| Single usable tile | Fail | The visible tile displayed “不支持” (Unsupported) with a generic home icon. No recipe selector was visible. |
+| Controller selection and readback | Blocked | No BOLD or Peach selection from Apple Home was demonstrated. |
 
-These tests do not establish Apple Home compatibility. A local handler test does not exercise an over-the-air Matter command. If blocked, distinguish discovery, commissioning, device classification and missing UI. Record only sanitized symptoms. Stop here before considering any alternate device type.
+## Conclusion for prototype e82d7bf
+
+Run the standalone device, add it to Apple Home and inspect the accessory tile.
+The simulator was still listening on UDP 5540 when checked. A local listener and a visible tile do not prove end-to-end connectivity.
+The observed UI fails the single usable entry requirement for this configuration.
+This does not establish the cause or imply that all controllers or OS versions behave the same way.
+No alternate device type was tested.
