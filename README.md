@@ -1,6 +1,6 @@
 # xBloom Home
 
-Can Apple Home show a named recipe selector on **one tile**? This macOS prototype publishes a standalone Matter Mode Select device over IP. It has no Bluetooth client, brew commands, cloud account or Home Assistant dependency. Independent experiment, unaffiliated with xBloom or Apple.
+Can Apple Home show a named recipe selector on **one tile**? This macOS prototype publishes an On/Off Plug-in Unit with a Mode Select cluster over IP. It has no Bluetooth client, brew commands, cloud account or Home Assistant dependency. Independent experiment, unaffiliated with xBloom or Apple.
 
 ## Run locally
 
@@ -15,19 +15,19 @@ Keep Terminal open. Allow local network access if macOS asks. In Apple Home on i
 
 ## What to verify
 
-Endpoint 0 is the Matter root. Endpoint 1 declares only Mode Select (0x0027, revision 1), with Descriptor and Mode Select (0x0050). ML Standard (0), BOLD (1) and Peach (2) are simulated labels. Choosing a mode only changes the selection.
+Endpoint 0 is the Matter root. Endpoint 1 declares only On/Off Plug-in Unit (0x010A) with Descriptor, Identify, Groups, On/Off and Mode Select (0x0050). The virtual switch is independent of the recipe. ML Standard (0), BOLD (1) and Peach (2) are simulated labels. Choosing a mode only changes the selection.
 
 1. Record macOS and iOS versions. Check discovery and commissioning separately.
-2. Count the tiles for this device. Open it and check for all three labels.
+2. Count the tiles for this device. Test power, then open the accessory details and check for all three labels.
 3. Choose BOLD. Check that Terminal reports BOLD. Reopen the tile and confirm it still shows BOLD. Repeat with Peach.
 4. Record the last successful step and exact symptom in [the test record](VALIDATION.md). Multiple tiles, missing controls or incorrect readback fail the UI requirement. A discovery error alone does not establish a UI limitation.
 
-Apple documents a [Mode Select API](https://developer.apple.com/documentation/matter/mtrclustermodeselect). That does not guarantee a picker in the Home app. This experiment deliberately avoids a secondary device type.
+Apple documents a [Mode Select API](https://developer.apple.com/documentation/matter/mtrclustermodeselect). That does not guarantee a picker in the Home app. The previous standalone experiment showed an unsupported tile. Pair **xBloom Plug** separately on UDP 5541. The previous device and its pairing data are untouched. A working power switch alone does not count as a successful picker.
 
 ## Local data and reset
 
 Control-C stops the process. The stack persists pairing state under
-`~/Library/Application Support/xbloom-home/matter`. An unpaired restart generates a fresh setup code. If the commissioning window closes, restart. To reset after pairing, remove this accessory in Apple Home first, stop the process and move that directory to a private backup. Do not run multiple instances.
+`~/Library/Application Support/xbloom-home/plug-v1`. An unpaired restart generates a fresh setup code. If the commissioning window closes, restart. To reset after pairing, remove this accessory in Apple Home first, stop the process and move that directory to a private backup. Do not run multiple instances.
 
 ## License
 

@@ -7,12 +7,15 @@ use rs_matter::{
     devices,
     dm::{
         clusters::{
+            app::on_off::{self, test::TestOnOffDeviceLogic, OnOffHooks},
             desc::{self, ClusterHandler as _},
+            groups::{self, ClusterHandler as _},
+            identify,
             mode_select::{self, Mode, ModeId, ModeSelectHandler, ModeSelectHooks},
         },
         devices::{
             test::{DAC_PRIVKEY, TEST_DEV_ATT, TEST_DEV_DET},
-            DEV_TYPE_MODE_SELECT,
+            DEV_TYPE_ON_OFF_PLUG_IN_UNIT,
         },
         endpoints::ROOT_ENDPOINT_ID,
         networks::{eth::EthNetwork, SysNetifs},
@@ -59,8 +62,14 @@ const NODE: Node<'static> = Node {
         root_endpoint!(eth),
         Endpoint::new(
             1,
-            devices!(DEV_TYPE_MODE_SELECT),
-            clusters!(desc::DescHandler::CLUSTER, Recipes::CLUSTER),
+            devices!(DEV_TYPE_ON_OFF_PLUG_IN_UNIT),
+            clusters!(
+                desc::DescHandler::CLUSTER,
+                identify::CLUSTER,
+                groups::GroupsHandler::CLUSTER,
+                TestOnOffDeviceLogic::CLUSTER,
+                Recipes::CLUSTER
+            ),
         ),
     ],
 };
@@ -101,7 +110,7 @@ fn main() -> Result<(), Error> {
         .init();
     let path = std::env::home_dir()
         .expect("Home directory required")
-        .join("Library/Application Support/xbloom-home/matter");
+        .join("Library/Application Support/xbloom-home/plug-v1");
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -110,18 +119,26 @@ fn main() -> Result<(), Error> {
     let mut store = DirKvBlobStore::new(path);
     let mut info = TEST_DEV_DET;
     info.vendor_name = "Virtual Lab";
-    info.device_name = "xBloom Home";
-    info.product_name = "xBloom Home";
-    info.device_type = Some(0x0027);
-    info.serial_no = "XB-VIRTUAL-01";
-    let stack = STACK.uninit().init_with(Stack::init(
+    info.device_name = "xBloom Plug";
+    info.product_name = "xBloom Plug";
+    info.device_type = Some(DEV_TYPE_ON_OFF_PLUG_IN_UNIT.dtype as u16);
+    info.serial_no = "XB-PLUG-02";
+    let stack = STACK.uninit().init_with(Stack::init_with_port(
         Box::leak(Box::new(info)),
         commissioning(),
         &TEST_DEV_ATT,
+        5541,
     ));
     let crypto = default_crypto(rand::make_rng::<StdRng>(), DAC_PRIVKEY);
     let mut rng = crypto.rand()?;
     let modes = ModeSelectHandler::new(Dataver::new_rand(&mut rng), VENDOR_KEYS_START + 1, Recipes);
+    // Disable periodic toggles. No OnMode link: changing power must preserve the recipe.
+    let plug = on_off::OnOffHandler::new_standalone(
+        Dataver::new_rand(&mut rng),
+        1,
+        VENDOR_KEYS_START + 2,
+        TestOnOffDeviceLogic::new(false),
+    );
     let handlers = EmptyHandler
         .chain(
             |ep, _| ep == ROOT_ENDPOINT_ID,
@@ -136,10 +153,22 @@ fn main() -> Result<(), Error> {
             Async(desc::DescHandler::new(Dataver::new_rand(&mut rng)).adapt()),
         )
         .chain(
+            |ep, c| ep == 1 && c == identify::CLUSTER.id,
+            Async(identify::IdentifyHandler::new(Dataver::new_rand(&mut rng)).adapt()),
+        )
+        .chain(
+            |ep, c| ep == 1 && c == groups::GroupsHandler::CLUSTER.id,
+            Async(groups::GroupsHandler::new(Dataver::new_rand(&mut rng), stack.matter()).adapt()),
+        )
+        .chain(
+            |ep, c| ep == 1 && c == TestOnOffDeviceLogic::CLUSTER.id,
+            Async(on_off::HandlerAdaptor(&plug)),
+        )
+        .chain(
             |ep, c| ep == 1 && c == Recipes::CLUSTER.id,
             Async(mode_select::HandlerAdaptor(&modes)),
         );
-    println!("xBloom Home | Virtual Mode Select | No hardware | Keep pairing information private");
+    println!("xBloom Plug | Virtual Mode Select | No hardware | Keep pairing information private");
     futures_lite::future::block_on(async {
         stack.startup(&crypto, &mut store).await?;
         let network =
@@ -154,17 +183,28 @@ fn main() -> Result<(), Error> {
 mod tests {
     use super::*;
     #[test]
-    fn standalone_mode_device() {
-        assert_eq!(DEV_TYPE_MODE_SELECT.dtype, 0x27);
+    fn plug_with_recipe_cluster() {
+        assert_eq!(DEV_TYPE_ON_OFF_PLUG_IN_UNIT.dtype, 0x010a);
         assert_eq!(Recipes::CLUSTER.id, 0x50);
         assert_eq!(NODE.endpoints.len(), 2);
         let ep = &NODE.endpoints[1];
         assert_eq!(ep.device_types.len(), 1);
-        assert_eq!(ep.device_types[0].dtype, 0x27);
+        assert_eq!(ep.device_types[0].dtype, 0x010a);
         assert_eq!(
             ep.clusters.iter().map(|c| c.id).collect::<Vec<_>>(),
-            [0x1d, 0x50]
+            [0x1d, 3, 4, 6, 0x50]
         );
+    }
+    #[test]
+    fn power_and_recipe_are_independent() {
+        let h = ModeSelectHandler::new(Dataver::new(0), VENDOR_KEYS_START + 1, Recipes);
+        let plug = TestOnOffDeviceLogic::new(false);
+        plug.set_on_off(false);
+        h.apply_mode(1, 1, ()).unwrap();
+        assert!(!plug.is_on());
+        plug.set_on_off(true);
+        assert!(plug.is_on());
+        assert_eq!(h.current_mode(), 1);
     }
     #[test]
     fn select_and_read_back() {

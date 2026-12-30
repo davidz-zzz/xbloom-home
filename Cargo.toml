@@ -1,12 +1,12 @@
 [package]
 name = "xbloom-home"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
-rs-matter = { git = "https://github.com/project-chip/rs-matter", rev = "a6785099f09055d57bb6185b69c4f67f34b3daf3", features = ["async-io","astro-dnssd"] }
+rs-matter = { git = "https://github.com/project-chip/rs-matter", rev = "a6785099f09055d57bb6185b69c4f67f34b3daf3", features = ["async-io","astro-dnssd","groups"] }
 rand = "0.10"
 static_cell = "2"
 futures-lite = "2"

@@ -19,3 +19,11 @@ The simulator was still listening on UDP 5540 when checked. A local listener and
 The observed UI fails the single usable entry requirement for this configuration.
 This does not establish the cause or imply that all controllers or OS versions behave the same way.
 No alternate device type was tested.
+
+## Experiment 2 — xBloom Plug (0.2.0)
+
+The same three modes are now an extra server cluster on one On/Off Plug-in Unit endpoint. The old standalone entry is not reused. No physical device is connected.
+
+- Local tests passed for endpoint metadata, mode readback, invalid values and isolated virtual switch state.
+- A local Bonjour browse found one new commissionable instance with DT=266 (0x010A), CM=1. Startup rendered a setup code and QR.
+- Pending iPhone check: pair xBloom Plug, open its controls, check for a recipe picker in both power states, and compare the selected label with Terminal. Record a switch-only tile as a partial result, not a working recipe UI.
